@@ -25,6 +25,11 @@
 Changes
 =======
 
+Version 3.1.5 (2026-12-07)
+
+- fix(flows): check deposit ownership when creating a flow
+- fix(flows): restrict remote downloads of the master file
+
 Version 3.1.4 (2026-11-26)
 
 - fix(ui): mobile search bar layout and Search button label
