@@ -71,6 +71,7 @@ from ..records.utils import (
 from ..xrootd.utils import file_opener_xrootd
 from .deposit import index_deposit_project
 from .files import dispose_object_version, move_file_into_local
+from .remote import validate_download_url
 
 logger = get_task_logger(__name__)
 
@@ -369,8 +370,21 @@ class DownloadTask(AVCTask):
 
         self.log("Started task {0}".format(kwargs["task_id"]))
 
-        # Make HTTP request
-        response = requests.get(uri, stream=True)
+        # Check the URL again: the flow can be restarted, and DNS can change
+        validate_download_url(uri)
+        # Redirects are not followed, as they could point to internal hosts
+        response = requests.get(
+            uri,
+            stream=True,
+            allow_redirects=False,
+            timeout=current_app.config["CDS_FLOWS_DOWNLOAD_TIMEOUT"],
+        )
+        if response.status_code != 200:
+            raise RuntimeError(
+                "Download of {0} failed with HTTP {1}.".format(
+                    uri, response.status_code
+                )
+            )
 
         if "Content-Length" in response.headers:
             headers_size = int(response.headers.get("Content-Length"))

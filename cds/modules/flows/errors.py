@@ -47,3 +47,7 @@ class ExtractFramesTaskError(FlowsError):
 
 class TaskAlreadyRunningError(FlowsError):
     """Raised when a task is restarted while is running."""
+
+
+class InvalidDownloadURL(FlowsError):
+    """Raised when a remote file URL is not allowed to be downloaded."""

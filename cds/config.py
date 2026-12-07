@@ -1693,6 +1693,16 @@ CDS_OPENCAST_API_ENDPOINT_VERIFY_CERT = False
 CDS_OPENCAST_STATUS_CHECK_TASK_TIMEOUT = 5 * 60  # 5 minutes
 CDS_OPENCAST_DOWNLOAD_TASK_TIMEOUT = 30 * 60  # 30 minutes
 
+CDS_FLOWS_DOWNLOAD_ALLOWED_HOSTS = []
+"""Hosts from which a flow may download the master file (``uri`` in the payload).
+
+Empty means that remote downloads are disabled and only uploaded files
+(``version_id``) can be processed.
+"""
+
+CDS_FLOWS_DOWNLOAD_TIMEOUT = (10, 60)
+"""Connect and read timeouts, in seconds, of a remote file download."""
+
 CDS_LDAP_URL = "ldap://xldap.cern.ch"
 
 # Sets the location to share the video files among the different tasks
