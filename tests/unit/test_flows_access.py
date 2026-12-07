@@ -25,15 +25,20 @@
 """Access checks of the flow creation endpoint."""
 
 import json
+import socket
 import uuid
 from io import BytesIO
 
+import mock
+import pytest
 from flask import url_for
 from invenio_db import db
 from invenio_files_rest.models import ObjectVersion
 from invenio_oauth2server.models import Token
 
+from cds.modules.flows.errors import InvalidDownloadURL
 from cds.modules.flows.models import FlowMetadata
+from cds.modules.flows.remote import validate_download_url
 
 
 def _token(user_id):
@@ -115,4 +120,87 @@ def test_flow_create_foreign_version(
         resp = _post_flow(api_app, access_token, json_headers, payload)
         assert resp.status_code == 400
 
+    assert FlowMetadata.query.count() == 0
+
+
+@pytest.mark.parametrize("uri", ["missing", None, ""])
+def test_flow_create_uploaded_file(
+    api_app, db, api_project, access_token, json_headers, uri
+):
+    """The upload UI request (version_id, no uri) still starts the flow."""
+    _, video_1, _ = api_project
+    bucket = video_1.files.bucket
+    master = ObjectVersion.create(bucket, "test.mp4", stream=BytesIO(b"x"))
+    db.session.commit()
+
+    payload = _payload(
+        video_1,
+        # the same UUID written differently is accepted
+        bucket_id=str(bucket.id).upper(),
+        version_id=str(master.version_id),
+    )
+    if uri != "missing":
+        payload["uri"] = uri
+
+    with mock.patch("cds.modules.flows.views.FlowService") as service, mock.patch(
+        "cds.modules.flows.views.make_response", return_value=("", 201)
+    ), mock.patch("cds.modules.flows.views.validate_download_url") as validate:
+        resp = _post_flow(api_app, access_token, json_headers, payload)
+
+    assert resp.status_code == 201
+    service.return_value.run.assert_called_once_with()
+    validate.assert_not_called()
+    flow = FlowMetadata.query.one()
+    assert flow.payload["version_id"] == str(master.version_id)
+    assert not flow.payload.get("uri")
+
+
+def _resolve_to(ip):
+    """Mock DNS resolution to the given IP."""
+    return mock.patch(
+        "cds.modules.flows.remote.socket.getaddrinfo",
+        return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))],
+    )
+
+
+@pytest.mark.parametrize(
+    "uri,ip",
+    [
+        ("file:///etc/passwd", "93.184.216.34"),
+        ("ftp://videos.example.org/a.mp4", "93.184.216.34"),
+        ("https://other.example.org/a.mp4", "93.184.216.34"),
+        ("http://127.0.0.1:8080/internal", "127.0.0.1"),
+        ("https://videos.example.org/a.mp4", "127.0.0.1"),
+        ("https://videos.example.org/a.mp4", "10.0.0.5"),
+        ("https://videos.example.org/a.mp4", "169.254.169.254"),
+        ("https://videos.example.org:99999/a.mp4", "93.184.216.34"),
+        (None, "93.184.216.34"),
+    ],
+)
+def test_validate_download_url_rejects(app, uri, ip):
+    """Only allowed hosts that resolve to public addresses are accepted."""
+    app.config["CDS_FLOWS_DOWNLOAD_ALLOWED_HOSTS"] = ["videos.example.org"]
+    with _resolve_to(ip), pytest.raises(InvalidDownloadURL):
+        validate_download_url(uri)
+
+
+def test_validate_download_url_accepts(app):
+    """An allowed host resolving to a public address is accepted."""
+    app.config["CDS_FLOWS_DOWNLOAD_ALLOWED_HOSTS"] = ["Videos.Example.org"]
+    with _resolve_to("93.184.216.34"):
+        validate_download_url("https://videos.example.org/a.mp4")
+
+
+def test_flow_create_rejects_internal_uri(
+    api_app, api_project, access_token, json_headers
+):
+    """A remote download from a host that is not allowed is rejected."""
+    _, video_1, _ = api_project
+
+    payload = _payload(
+        video_1, version_id=None, uri="http://127.0.0.1:8080/internal"
+    )
+    resp = _post_flow(api_app, access_token, json_headers, payload)
+
+    assert resp.status_code == 400
     assert FlowMetadata.query.count() == 0

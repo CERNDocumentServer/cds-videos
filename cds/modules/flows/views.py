@@ -41,8 +41,10 @@ from cds.modules.flows.decorators import (
     pass_flow,
     pass_user_id,
 )
+from cds.modules.flows.errors import InvalidDownloadURL
 from cds.modules.flows.loaders import extract_payload
 from cds.modules.flows.models import FlowMetadata
+from cds.modules.flows.remote import validate_download_url
 from cds.modules.flows.serializers import make_response, serialize_flow
 from cds.modules.records.permissions import DepositPermission
 
@@ -147,6 +149,11 @@ class FlowListResource(MethodView):
         assert data["key"]
 
         _check_deposit_access(data)
+        if data.get("uri"):
+            try:
+                validate_download_url(data["uri"])
+            except InvalidDownloadURL as e:
+                abort(400, message=str(e))
 
         previous_flow = FlowMetadata.get_by_deposit(data["deposit_id"])
         if previous_flow:

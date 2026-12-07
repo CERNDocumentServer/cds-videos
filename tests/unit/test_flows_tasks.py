@@ -78,7 +78,9 @@ from cds.modules.flows.tasks import (
 @pytest.mark.skip(reason="TO BE CHECKED")
 def test_download_to_object_version(db, bucket, users):
     """Test download to object version task."""
-    with mock.patch("requests.get") as mock_request:
+    with mock.patch("requests.get") as mock_request, mock.patch(
+        "cds.modules.flows.tasks.validate_download_url"
+    ) as mock_validate:
         obj = ObjectVersion.create(bucket=bucket, key="test.pdf")
         bid = bucket.id
         db.session.commit()
@@ -91,6 +93,7 @@ def test_download_to_object_version(db, bucket, users):
             {
                 "raw": BytesIO(b"\x00" * file_size),
                 "headers": {"Content-Length": file_size},
+                "status_code": 200,
             },
         )
         assert obj.file is None
@@ -111,6 +114,8 @@ def test_download_to_object_version(db, bucket, users):
         )
         # Download
         task = task_s.delay()
+        mock_validate.assert_called_once_with("http://example.com/test.pdf")
+        assert mock_request.call_args.kwargs["allow_redirects"] is False
         assert ObjectVersion.query.count() == 1
         obj = ObjectVersion.query.first()
         assert obj.key == "test.pdf"
