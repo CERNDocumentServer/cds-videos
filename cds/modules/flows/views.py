@@ -23,14 +23,17 @@
 # as an Intergovernmental Organization or submit itself to any jurisdiction.
 
 import json
+import uuid
 
 from flask import Blueprint
 from flask.views import MethodView
 from flask_restful import abort
 from invenio_db import db
+from invenio_files_rest.models import ObjectVersion
 from invenio_oauth2server import require_api_auth, require_oauth_scopes
-from invenio_pidstore.errors import PIDDoesNotExistError
+from invenio_pidstore.errors import PersistentIdentifierError, PIDDoesNotExistError
 
+from cds.modules.deposit.api import CDSDeposit, deposit_video_resolver
 from cds.modules.flows.api import FlowService
 from cds.modules.flows.decorators import (
     error_handler,
@@ -41,6 +44,7 @@ from cds.modules.flows.decorators import (
 from cds.modules.flows.loaders import extract_payload
 from cds.modules.flows.models import FlowMetadata
 from cds.modules.flows.serializers import make_response, serialize_flow
+from cds.modules.records.permissions import DepositPermission
 
 blueprint = Blueprint("cds_flows", __name__)
 
@@ -86,6 +90,47 @@ class FlowFeedbackResource(MethodView):
         return json.dumps(status), code
 
 
+def _as_uuid(value, name):
+    """Parse a UUID from the payload or abort with 400."""
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        abort(400, message="Invalid {0}.".format(name))
+
+
+def _check_deposit_access(data):
+    """Check that the payload targets a deposit the current user can update.
+
+    ``need_permission("create")`` only checks the global upload permission, so
+    the deposit, bucket and object version coming from the client must be
+    checked here, before an existing flow of the deposit gets cleaned.
+    """
+    try:
+        deposit = deposit_video_resolver(data["deposit_id"])
+    except PersistentIdentifierError:
+        abort(404)
+
+    # Same access as uploading to the video's bucket (video), or as the
+    # other flow endpoints (project)
+    if not any(
+        DepositPermission.create(record=record, action="update").can()
+        for record in (deposit, deposit.project)
+    ):
+        abort(403)
+
+    bucket_id = _as_uuid(data["bucket_id"], "bucket_id")
+    if str(bucket_id) != CDSDeposit.load_bucket(deposit):
+        abort(400, message="The bucket does not belong to the deposit.")
+
+    version_id = data.get("version_id")
+    if version_id:
+        object_version = ObjectVersion.query.filter_by(
+            version_id=_as_uuid(version_id, "version_id"), bucket_id=bucket_id
+        ).one_or_none()
+        if object_version is None:
+            abort(400, message="The file does not belong to the deposit.")
+
+
 class FlowListResource(MethodView):
     """List view of Flow resource."""
 
@@ -100,6 +145,8 @@ class FlowListResource(MethodView):
         assert data["deposit_id"]
         assert data.get("version_id") or data.get("uri")
         assert data["key"]
+
+        _check_deposit_access(data)
 
         previous_flow = FlowMetadata.get_by_deposit(data["deposit_id"])
         if previous_flow:
