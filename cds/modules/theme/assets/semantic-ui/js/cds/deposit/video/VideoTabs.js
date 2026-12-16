@@ -12,7 +12,6 @@
 
 import React, { useState } from "react";
 import PropTypes from "prop-types";
-import { Icon, Message } from "semantic-ui-react";
 
 import { prevent } from "@js/cds/shared/dom";
 
@@ -45,17 +44,9 @@ import { RichTextField } from "../fields/RichTextField";
 import { KeywordsField } from "../fields/KeywordsField";
 import { ContributorsField } from "../fields/ContributorsField";
 import { LicensesField } from "../fields/LicensesField";
+import { ChaptersField } from "../fields/ChaptersField";
 
 /* Tabs */
-
-/* Under the video description: the chapters are lines starting with a time */
-const CHAPTERS_NOTE = (
-  <Message info size="tiny">
-    <Icon name="info circle" />
-    <strong>Chapters:</strong> start a line with a time and a title, e.g.{" "}
-    <code>0:00 Introduction</code>. A time inside a sentence is not a chapter.
-  </Message>
-);
 
 function BasicInfo({ id }) {
   const { showAvcRestrictedFields } = useConfig();
@@ -70,7 +61,7 @@ function BasicInfo({ id }) {
           description="Required."
           toolbar={VIDEO_EDITOR_TOOLBAR}
         />
-        {CHAPTERS_NOTE}
+        <ChaptersField />
         <KeywordsField
           name="keywords"
           label="Keywords"

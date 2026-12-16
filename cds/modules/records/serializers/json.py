@@ -33,7 +33,7 @@ from ..permissions import (
     has_update_permission,
     is_public,
 )
-from ..utils import HTMLTagRemover, parse_video_chapters
+from ..utils import HTMLTagRemover, format_chapters
 
 CUSTOM_ALLOWED_ATTRS = {
     **ALLOWED_HTML_ATTRS,
@@ -136,11 +136,7 @@ class CDSJSONSerializer(JSONSerializer):
                 # ignore error if keys are missing in the metadata
                 pass
 
-            description = metadata.get("description", "")
-            if description:
-                metadata["chapters"] = parse_video_chapters(description)
-            else:
-                metadata["chapters"] = []
+            metadata["chapters"] = format_chapters(metadata.get("chapters"))
 
         return result
 

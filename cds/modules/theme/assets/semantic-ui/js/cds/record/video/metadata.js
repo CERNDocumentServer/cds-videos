@@ -21,9 +21,9 @@ export function cleanHtmlFromTitle(title) {
 /**
  * Turn the timestamps starting a line of a description (``0:00``,
  * ``00:00:00``...) into links seeking the player, as the chapters found by
- * ``parse_video_chapters``: a line starts the description, or follows a
- * newline, a ``<br>`` or an opening ``<p>``, ``<div>`` or ``<li>``. Other
- * times ("served at 10:30") stay text. The clicks are handled by the
+ * ``split_chapters_from_description``: a line starts the description, or
+ * follows a newline, a ``<br>`` or an opening ``<p>``, ``<div>`` or ``<li>``.
+ * Other times ("served at 10:30") stay text. The clicks are handled by the
  * description container (``data-seconds``).
  */
 export function processDescriptionWithClickableTimestamps(description) {
@@ -46,8 +46,33 @@ export function processDescriptionWithClickableTimestamps(description) {
   });
 }
 
-/** Short (first lines) and full descriptions with clickable timestamps. */
-export function prepareDescriptions(description, previewLines) {
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * The chapters as lines (``0:00 Introduction``) at the end of the
+ * description, where they were written before they had their own field.
+ */
+export function appendChapters(description, chapters) {
+  if (!chapters || chapters.length === 0) return description;
+  const lines = chapters
+    .map((chapter) => `${chapter.timestamp} ${escapeHtml(chapter.title)}`)
+    .join("<br />\n");
+  const html = `<p class="cds-description-chapters">${lines}</p>`;
+  return description ? `${description}\n${html}` : html;
+}
+
+/**
+ * Short (first lines) and full descriptions with clickable timestamps,
+ * the chapters at the end.
+ */
+export function prepareDescriptions(description, previewLines, chapters = []) {
+  description = appendChapters(description, chapters);
   if (!description) {
     return {
       shortDescription: "No description",

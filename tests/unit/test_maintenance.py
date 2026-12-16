@@ -165,3 +165,53 @@ def test_recreate_all_subformats(
     sorenson_can_transcode.side_effect = None
     result = create_all_subformats("recid", 2)
     assert sorted(result) == sorted(["360p", "480p", "720p", "1080p", "2160p"])
+
+
+def test_move_video_chapters(api_project, users):
+    """The chapters of the descriptions move to ``chapters``, in place."""
+    from flask_security import login_user
+    from helpers import prepare_videos_for_publish
+    from invenio_accounts.models import User
+    from invenio_db import db
+    from mock import patch as mock_patch
+
+    from cds.modules.deposit.api import Video, deposit_video_resolver
+    from cds.modules.maintenance.chapters import (
+        move_video_chapters,
+        video_deposit_ids,
+    )
+
+    (project, video_1, video_2) = api_project
+    description = "<p>Abstract</p><p>0:00 Intro<br>1:30 Results</p>"
+    prepare_videos_for_publish([video_1])
+    video_1 = deposit_video_resolver(video_1["_deposit"]["id"])
+    login_user(db.session.get(User, users[0]))
+    # Published before the chapters had their own field
+    with mock_patch.object(Video, "move_chapters_from_description"), mock_patch.object(
+        Video, "_trigger_chapter_frame_extraction"
+    ):
+        video_1["description"] = description
+        video_1 = video_1.publish()
+    db.session.commit()
+    depid = video_1["_deposit"]["id"]
+    assert video_1.id in video_deposit_ids()
+    assert video_2.id in video_deposit_ids()
+
+    expected = [{"seconds": 0, "title": "Intro"}, {"seconds": 90, "title": "Results"}]
+    # Dry run: nothing changes
+    assert move_video_chapters(video_1.id, dry_run=True) == (True, expected)
+    _, record = deposit_video_resolver(depid).fetch_published()
+    assert record["description"] == description
+    assert "chapters" not in record
+
+    assert move_video_chapters(video_1.id) == (True, expected)
+    deposit = deposit_video_resolver(depid)
+    _, record = deposit.fetch_published()
+    for video in (deposit, record):
+        assert video["description"] == "<p>Abstract</p>"
+        assert video["chapters"] == expected
+    # The deposit is still in sync with the record
+    assert deposit["_deposit"]["pid"]["revision_id"] == record.revision_id
+
+    # Nothing to do the second time
+    assert move_video_chapters(video_1.id) == (False, expected)

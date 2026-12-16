@@ -1595,6 +1595,11 @@ DEPOSIT_AVC_COPYRIGHT = {
 # project only client side
 DEPOSIT_PROJECT_MAX_N_VIDEOS = 10
 
+# On publish, move the chapters written in the description of a video (lines
+# like "0:00 Introduction") to its ``chapters``, if it has none. For the
+# clients still writing the chapters in the description (e.g. the webcasts).
+DEPOSIT_VIDEO_CHAPTERS_FROM_DESCRIPTION = True
+
 ###############################################################################
 # Keywords
 ###############################################################################

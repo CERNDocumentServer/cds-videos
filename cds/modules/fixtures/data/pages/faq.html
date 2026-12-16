@@ -64,14 +64,14 @@ Once the file is uploaded, you can publish your record and the transcription pan
 
 <p><a href="#how-to-add-chapters" name="how-to-add-chapters" class="cds-anchor"><strong>How to add chapters to my record?</strong></a></p>
 <p>
-You just need to add chapter timestamps and titles in the description field before publishing or when editing your record.  
-Each line should follow one of these formats:
+In the <strong>Basic Info</strong> tab of your video, add the chapters in the <strong>Chapters</strong> field, under the description: for each chapter, its start time and its title. The start time follows one of these formats:
 </p>
 <pre>
-hh:mm:ss Title
-mm:ss Title
+hh:mm:ss
+mm:ss
 </pre>
-<p>Make sure that the first timestamp starts with 00:00. When you publish your video, we will process the description, and we will generate the chapters automatically. The generated chapters will be shown in the landing page of video under the section "Chapters".</p>
+<p>When you publish your video, we will extract a frame of the video at the start of each chapter. The chapters will be shown at the end of the description, under the section "Chapters" and in the video player.</p>
+<p>When you upload through the API, send the chapters in the <code>chapters</code> field, e.g. <code>[{"seconds": 0, "title": "Introduction"}, {"seconds": 90, "title": "Results"}]</code>. The lines of the description starting with a time (e.g. <code>00:00 Introduction</code>) are still moved to the chapters on publish, if the video has none.</p>
 
 <p><strong><a href="#embed-options" name="embed-options" class="cds-anchor">Are there special options for embedding a video?</a></strong></p>
 <p>Yes, there are several parameters that can be added to the embedding link in order to control the appearance of the embedded video. Below you can find the complete list:</p>

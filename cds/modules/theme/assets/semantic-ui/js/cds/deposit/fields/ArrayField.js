@@ -33,6 +33,7 @@ export function ArrayField({
   notitle = false,
   startEmpty = true,
   newItem = null,
+  minItems = 1,
   renderItem,
 }) {
   const { value, error, setValue, formik, id, dispatch } =
@@ -85,7 +86,7 @@ export function ArrayField({
                   )}
                   style={{ paddingBottom: "20px" }}
                 >
-                  {!(disabled || items.length <= 1) && (
+                  {!(disabled || items.length <= minItems) && (
                     <button
                       className="cds-close"
                       type="button"
@@ -144,5 +145,7 @@ ArrayField.propTypes = {
   notitle: PropTypes.bool,
   startEmpty: PropTypes.bool,
   newItem: PropTypes.func,
+  /** The items cannot be removed below ``minItems``. */
+  minItems: PropTypes.number,
   renderItem: PropTypes.func.isRequired,
 };

@@ -67,6 +67,34 @@ export function validateProject(values) {
   return errors;
 }
 
+function chapters(errors, values) {
+  let result = errors;
+  const seen = new Set();
+  (values.chapters || []).forEach((chapter, index) => {
+    const seconds = chapter ? chapter.seconds : undefined;
+    if (!Number.isInteger(seconds) || seconds < 0) {
+      const empty = !chapter || isEmptyValue(chapter.timestamp);
+      result = setIn(
+        result,
+        `chapters.${index}.timestamp`,
+        empty && isEmptyValue(seconds) ? REQUIRED : "Use MM:SS or HH:MM:SS"
+      );
+    } else if (seen.has(seconds)) {
+      result = setIn(
+        result,
+        `chapters.${index}.timestamp`,
+        "Another chapter starts at the same time"
+      );
+    } else {
+      seen.add(seconds);
+    }
+    if (!chapter || isEmptyValue((chapter.title || "").trim())) {
+      result = setIn(result, `chapters.${index}.title`, REQUIRED);
+    }
+  });
+  return result;
+}
+
 export function validateVideo(values) {
   let errors = {};
   errors = required(errors, values, "title.title");
@@ -74,6 +102,7 @@ export function validateVideo(values) {
   errors = required(errors, values, "date");
   errors = required(errors, values, "language");
   errors = contributors(errors, values);
+  errors = chapters(errors, values);
   if (isEmptyValue(values.copyright)) {
     errors = setIn(errors, "copyright", REQUIRED);
   }

@@ -52,8 +52,8 @@ export function VideoDetail({
     [record, chapters]
   );
   const { shortDescription, fullDescription } = useMemo(
-    () => prepareDescriptions(metadata.description, previewLines),
-    [metadata.description, previewLines]
+    () => prepareDescriptions(metadata.description, previewLines, chapters),
+    [metadata.description, previewLines, chapters]
   );
   const groupedRelatedIdentifiers = useMemo(
     () => prepareRelatedIdentifiers(metadata),

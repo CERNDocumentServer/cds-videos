@@ -80,7 +80,7 @@ from ..records.resolver import record_resolver
 from ..records.utils import (
     is_record,
     lowercase_value,
-    parse_video_chapters,
+    split_chapters_from_description,
     get_existing_chapter_frame_timestamps,
 )
 from ..records.validators import PartialDraft4Validator
@@ -914,24 +914,46 @@ class Video(CDSDeposit):
 
         return super(Video, self)._publish_edited()
 
+    def move_chapters_from_description(self):
+        """Move the chapters written in the description to ``chapters``.
+
+        Only when the video has no ``chapters`` yet. Returns ``True`` when
+        chapters were found in the description.
+        """
+        if self.get("chapters"):
+            return False
+        description, chapters = split_chapters_from_description(
+            self.get("description", "")
+        )
+        if not chapters:
+            return False
+        self["description"] = description
+        self["chapters"] = chapters
+        return True
+
     def _has_chapters_changed(self, old_record=None):
-        """Check if chapters in description have changed."""
-        current_description = self.get("description", "")
-        current_chapters = parse_video_chapters(current_description)
+        """Check if the chapters have changed."""
+        current_chapters = self.get("chapters") or []
 
         if old_record is None:
             # First publish - trigger if chapters exist
             return len(current_chapters) > 0
 
-        old_description = old_record.get("description", "")
-        old_chapters = parse_video_chapters(old_description)
+        if "chapters" in old_record:
+            old_chapters = old_record["chapters"]
+        else:
+            # Published before the chapters had their own field
+            _, old_chapters = split_chapters_from_description(
+                old_record.get("description", "")
+            )
 
         # Compare chapter timestamps
         if len(current_chapters) != len(old_chapters):
             return True
 
+        # The titles are in chapters.vtt
         for curr, old in zip(current_chapters, old_chapters):
-            if curr["seconds"] != old["seconds"]:
+            if curr["seconds"] != old["seconds"] or curr["title"] != old["title"]:
                 return True
 
         if len(current_chapters) != len(get_existing_chapter_frame_timestamps(self)):
@@ -998,6 +1020,9 @@ class Video(CDSDeposit):
         if "_access" not in self:
             self["_access"] = {}
         self["_access"]["update"] = self.project.get("_access", {}).get("update", [])
+        if current_app.config["DEPOSIT_VIDEO_CHAPTERS_FROM_DESCRIPTION"]:
+            # Until all the clients (e.g. the webcasts) send ``chapters``
+            self.move_chapters_from_description()
         self.project._sync_fields(self)
         # generate human-readable duration
         self.generate_duration()

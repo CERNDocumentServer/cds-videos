@@ -31,6 +31,10 @@ from invenio_records_files.models import RecordsBuckets
 from cds.modules.flows.deposit import index_deposit_project
 from cds.modules.flows.models import FlowMetadata
 from cds.modules.flows.tasks import ExtractFramesTask
+from cds.modules.maintenance.chapters import (
+    move_video_chapters,
+    video_deposit_ids,
+)
 from cds.modules.maintenance.subformats import (
     create_all_missing_subformats,
     create_all_subformats,
@@ -262,3 +266,43 @@ def create_doi(recid):
     except Exception as exc:
         db.session.rollback()
         raise ClickException(f"Failed to mint DOI for the video record '{recid}': {str(exc)}")
+
+
+@videos.command("move-chapters")
+@click.option("--recid", "recid", help="ID of the video record", default=None)
+@click.option("--depid", "depid", help="ID of the video deposit", default=None)
+@click.option("--dry-run", is_flag=True, help="Only show the videos to change.")
+@with_appcontext
+def move_chapters(recid, depid, dry_run):
+    """Move the chapters of the video descriptions to ``chapters``.
+
+    The chapters are the lines of a description starting with a time, e.g.
+    "0:00 Introduction". All the videos, or the one given.
+    """
+    from cds.modules.deposit.api import deposit_video_resolver
+
+    if recid:
+        _, record = record_resolver.resolve(recid)
+        depid = record["_deposit"]["id"]
+    if depid:
+        ids = [deposit_video_resolver(depid).id]
+    else:
+        ids = video_deposit_ids()
+
+    changed = failed = 0
+    for id_ in ids:
+        try:
+            moved, chapters = move_video_chapters(id_, dry_run=dry_run)
+        except Exception as exc:
+            db.session.rollback()
+            failed += 1
+            click.secho(f"{id_}: failed ({exc})", fg="red")
+            continue
+        if moved:
+            changed += 1
+            click.echo(f"{id_}: {len(chapters)} chapters")
+    verb = "Would move" if dry_run else "Moved"
+    click.echo(
+        f"{verb} the chapters of {changed} out of {len(ids)} videos"
+        f" ({failed} failed)."
+    )

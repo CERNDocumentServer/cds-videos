@@ -65,7 +65,6 @@ from ..opencast.error import RequestError
 from ..opencast.utils import get_qualities
 from ..records.utils import (
     to_string,
-    parse_video_chapters,
     get_existing_chapter_frame_timestamps,
 )
 from ..xrootd.utils import file_opener_xrootd
@@ -849,19 +848,16 @@ class ExtractChapterFramesTask(AVCTask):
             self.log(meta["message"])
 
         try:
-            # Get the deposit to access the description
+            # Get the deposit to access the chapters
             from cds.modules.deposit.api import deposit_video_resolver
 
             db.session.refresh(self.object_version)
             deposit_video = deposit_video_resolver(self.deposit_id)
-            description = deposit_video.get("description", "")
+            chapters = sorted(
+                deposit_video.get("chapters") or [], key=lambda c: c["seconds"]
+            )
 
-            self.log("Found description with {0} characters".format(len(description)))
-
-            # Parse chapters from description
-            chapters = parse_video_chapters(description)
-
-            self.log("Found {0} chapters in description".format(len(chapters)))
+            self.log("Found {0} chapters".format(len(chapters)))
 
             # Get video duration from metadata
             duration = float(self._base_payload.get("tags", {}).get("duration", 0))
