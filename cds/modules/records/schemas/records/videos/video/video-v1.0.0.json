@@ -910,6 +910,26 @@
       },
       "type": "array"
     },
+    "chapters": {
+      "description": "Chapters of the video, sorted by time.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seconds", "title"],
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start of the chapter, in seconds from the start of the video."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the chapter."
+          }
+        }
+      }
+    },
     "additional_languages": {
       "description": "Additional languages for the record.",
       "type": "array",

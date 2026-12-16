@@ -537,6 +537,17 @@
       "collections": {
         "type": "keyword"
       },
+      "chapters": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "text"
+          }
+        }
+      },
       "additional_languages": {
         "type": "text"
       }

@@ -362,22 +362,52 @@ def test_serialize_record(app, api_app, users, api_project_published, json_heade
         assert serialize_record(pid, record) is not None
 
 
-def test_parse_video_chapters_html():
+def test_split_chapters_from_description():
     """Chapters are found in the HTML of both description editors."""
-    from cds.modules.records.utils import parse_video_chapters
+    from cds.modules.records.utils import split_chapters_from_description
 
-    expected = [("00:00", "Intro"), ("01:30", "Results"), ("02:15", "Summary")]
+    expected = [(0, "Intro"), (90, "Results"), (135, "Summary")]
     descriptions = [
         # HugeRTE: no newline after <br>, the first chapter right after <p>
-        "<p><strong>Talk</strong></p>\n<p>00:00 Intro<br>01:30 Results<br>"
-        "02:15 <em>Summary</em><br><br></p>",
+        (
+            "<p><strong>Talk</strong></p>\n<p>00:00 Intro<br>01:30 Results<br>"
+            "02:15 <em>Summary</em><br><br></p>",
+            "<p><strong>Talk</strong></p>",
+        ),
         # CKEditor 4
-        "Talk<br />\n00:00 Intro<br />\n01:30 Results<br />\n02:15 Summary",
+        ("Talk<br />\n00:00 Intro<br />\n01:30 Results<br />\n02:15 Summary", "Talk"),
         # Plain text
-        "Talk\n00:00 Intro\n01:30 Results\n02:15 Summary",
+        ("Talk\n00:00 Intro\n01:30 Results\n02:15 Summary", "Talk"),
+        # A heading, entities and a list
+        (
+            "<p>Talk</p><p><strong>Chapters:</strong></p>"
+            "<ul><li>1:30 Results</li><li>0:00 Intro</li></ul>"
+            "<p>2:15 Summary</p><p>Speaker: Ada</p>",
+            "<p>Talk</p><p>Speaker: Ada</p>",
+        ),
     ]
-    for description in descriptions:
-        chapters = parse_video_chapters(description)
-        assert [(c["timestamp"], c["title"]) for c in chapters] == expected
+    for description, expected_description in descriptions:
+        new_description, chapters = split_chapters_from_description(description)
+        assert new_description == expected_description
+        assert [(c["seconds"], c["title"]) for c in chapters] == expected
+
     # A time inside a sentence is not a chapter
-    assert parse_video_chapters("<p>Coffee will be served at 10:30</p>") == []
+    description = "<p>Coffee will be served at 10:30</p>"
+    assert split_chapters_from_description(description) == (description, [])
+    # The text around the chapters stays
+    assert split_chapters_from_description(
+        "<p>Abstract<br>1:00:00 Q&amp;A<br>See 1:00 later</p>"
+    ) == ("<p>Abstract<br>See 1:00 later</p>", [{"seconds": 3600, "title": "Q&A"}])
+
+
+def test_format_chapters():
+    """The chapters get their timestamp, sorted by time."""
+    from cds.modules.records.utils import format_chapters
+
+    assert format_chapters(None) == []
+    assert format_chapters(
+        [{"seconds": 3723, "title": "B"}, {"seconds": 5, "title": "A"}]
+    ) == [
+        {"seconds": 5, "title": "A", "timestamp": "0:05"},
+        {"seconds": 3723, "title": "B", "timestamp": "1:02:03"},
+    ]

@@ -587,7 +587,7 @@ def test_sync_records_with_deposits(
 
 
 def test_extract_chapter_frames_task(app, db, bucket, video, users):
-    """Test that chapter frames and chapters.vtt are created from description."""
+    """Test that chapter frames and chapters.vtt are created from the chapters."""
     # Create a video object version
     obj = ObjectVersion.create(bucket=bucket, key="video.mp4", stream=open(video, "rb"))
     add_video_tags(obj)
@@ -604,13 +604,14 @@ def test_extract_chapter_frames_task(app, db, bucket, video, users):
     video_data = {
         "_project_id": project["_deposit"]["id"],
         "title": {"title": "Test Video with Chapters"},
-        "description": """Test video with chapters:
-            0:00 Introduction
-            0:10 Chapter 1: Getting Started
-            0:20 Chapter 2: Advanced Features
-            0:30 Chapter 3: Examples
-            0:40 Conclusion
-            """,
+        "description": "Test video with chapters",
+        "chapters": [
+            {"seconds": 0, "title": "Introduction"},
+            {"seconds": 10, "title": "Chapter 1: Getting Started"},
+            {"seconds": 20, "title": "Chapter 2: Advanced Features"},
+            {"seconds": 30, "title": "Chapter 3: Examples"},
+            {"seconds": 40, "title": "Conclusion"},
+        ],
         "contributors": [{"name": "Test User", "role": "Director"}],
     }
     video_deposit = Video.create(video_data)
@@ -691,7 +692,7 @@ def test_extract_chapter_frames_task(app, db, bucket, video, users):
 
 
 def test_extract_chapter_frames_task_cleanup(app, db, bucket, video, users):
-    """Test that chapter frames are updated/cleaned when description changes."""
+    """Test that chapter frames are updated/cleaned when the chapters change."""
     # Create master ObjectVersion
     obj = ObjectVersion.create(bucket=bucket, key="video.mp4", stream=open(video, "rb"))
     add_video_tags(obj)
@@ -703,9 +704,12 @@ def test_extract_chapter_frames_task_cleanup(app, db, bucket, video, users):
     video_deposit = Video.create({
         "_project_id": project["_deposit"]["id"],
         "title": {"title": "Video with chapters"},
-        "description": """0:00 Intro
-                          0:10 Chapter 1
-                          0:20 Chapter 2""",
+        "description": "Video with chapters",
+        "chapters": [
+            {"seconds": 0, "title": "Intro"},
+            {"seconds": 10, "title": "Chapter 1"},
+            {"seconds": 20, "title": "Chapter 2"},
+        ],
     })
     deposit_id = str(video_deposit["_deposit"]["id"])
 
@@ -760,10 +764,12 @@ def test_extract_chapter_frames_task_cleanup(app, db, bucket, video, users):
         assert disposed_timestamps == []  # nothing disposed on first run
 
         video_deposit = deposit_video_resolver(deposit_id)
-        # Update description → now chapters at 0.1, 10.0, 30.0
-        video_deposit["description"] = """0:00 Intro
-                                          0:10 Chapter 1
-                                          0:30 Chapter 3"""
+        # Update chapters → now chapters at 0.1, 10.0, 30.0
+        video_deposit["chapters"] = [
+            {"seconds": 0, "title": "Intro"},
+            {"seconds": 10, "title": "Chapter 1"},
+            {"seconds": 30, "title": "Chapter 3"},
+        ]
         video_deposit.commit()
         db.session.commit()
 

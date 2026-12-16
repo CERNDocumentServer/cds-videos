@@ -456,6 +456,64 @@ def test_video_publish_with_category_and_type(api_project, users):
     assert video_1["_deposit"]["status"] == "published"
 
 
+def test_video_publish_moves_chapters_from_description(api_project, users):
+    """On publish, the chapters of the description go to ``chapters``."""
+    (project, video_1, video_2) = api_project
+    prepare_videos_for_publish([video_1])
+    video_1 = deposit_video_resolver(video_1["_deposit"]["id"])
+    video_1["description"] = (
+        "<p>Abstract</p><p>Chapters:</p><p>0:00 Intro<br>1:02:03 Questions</p>"
+    )
+    login_user(db.session.get(User, users[0]))
+    with mock.patch.object(Video, "_trigger_chapter_frame_extraction") as extract:
+        video_1 = video_1.publish()
+    expected = [
+        {"seconds": 0, "title": "Intro"},
+        {"seconds": 3723, "title": "Questions"},
+    ]
+    assert video_1["description"] == "<p>Abstract</p>"
+    assert video_1["chapters"] == expected
+    _, record = video_1.fetch_published()
+    assert record["description"] == "<p>Abstract</p>"
+    assert record["chapters"] == expected
+    extract.assert_called_once()
+
+    # The chapters of a video are kept, even with times in the description
+    video_1 = video_1.edit()
+    video_1["description"] = "<p>Abstract</p><p>5:00 Not a chapter now</p>"
+    with mock.patch.object(Video, "_trigger_chapter_frame_extraction"):
+        video_1 = video_1.publish()
+    assert video_1["chapters"] == expected
+    assert video_1["description"] == "<p>Abstract</p><p>5:00 Not a chapter now</p>"
+
+
+def test_video_schema_chapters(app):
+    """The chapters are loaded from seconds or a timestamp, sorted."""
+    from marshmallow import ValidationError as MarshmallowValidationError
+
+    from cds.modules.records.serializers.schemas.video import ChapterSchema
+
+    schema = ChapterSchema(many=True)
+    assert schema.load(
+        [
+            {"timestamp": "1:02:03", "seconds": 1, "title": " Questions "},
+            {"seconds": 0, "title": "Intro"},
+        ]
+    ) == [
+        {"seconds": 3723, "title": "Questions"},
+        {"seconds": 0, "title": "Intro"},
+    ]
+    for invalid in (
+        [{"timestamp": "abc", "title": "Intro"}],
+        [{"seconds": -1, "title": "Intro"}],
+        [{"seconds": 1, "title": ""}],
+        [{"seconds": 1}],
+        [{"seconds": 1, "title": "Intro", "other": "x"}],
+    ):
+        with pytest.raises(MarshmallowValidationError):
+            schema.load(invalid)
+
+
 @pytest.mark.skip(reason="TO BE CHECKED")
 def test_video_keywords(es, api_project, keyword_1, keyword_2, users):
     """Tet video keywords."""

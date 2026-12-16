@@ -23,7 +23,18 @@ from cds.modules.records.serializers.json import (
     CUSTOM_ALLOWED_CSS,
 )
 from invenio_jsonschemas import current_jsonschemas
-from marshmallow import Schema, fields, pre_load, post_load
+from marshmallow import (
+    Schema,
+    ValidationError,
+    fields,
+    post_load,
+    pre_load,
+    validates,
+    validates_schema,
+)
+from marshmallow.validate import Length, Range
+
+from ...utils import timestamp_to_seconds
 from ....deposit.api import Video
 from ..fields.datetime import DateString
 from .common import (
@@ -120,6 +131,40 @@ class PhysicalMediumSchema(StrictKeysSchema):
     shelf = fields.Str()
 
 
+class ChapterSchema(StrictKeysSchema):
+    """A chapter of a video.
+
+    The start of the chapter is given in ``seconds`` or as a ``timestamp``
+    (``MM:SS`` or ``HH:MM:SS``), which wins when both are given.
+    """
+
+    seconds = fields.Integer(required=True, validate=Range(min=0))
+    title = fields.Str(required=True, validate=Length(min=1))
+
+    @pre_load
+    def load_timestamp(self, data, **kwargs):
+        """Use the ``timestamp`` for the ``seconds``."""
+        if isinstance(data, dict) and "timestamp" in data:
+            data = dict(data)
+            timestamp = data.pop("timestamp")
+            seconds = timestamp_to_seconds(timestamp)
+            if seconds is None:
+                raise ValidationError(
+                    "Invalid time, use MM:SS or HH:MM:SS.", field_name="timestamp"
+                )
+            data["seconds"] = seconds
+        if isinstance(data, dict) and isinstance(data.get("title"), str):
+            data = dict(data, title=data["title"].strip())
+        return data
+
+    @validates_schema
+    def validate_complete(self, data, **kwargs):
+        """A chapter needs a time and a title, even in a partial save."""
+        for field in ("seconds", "title"):
+            if field not in data:
+                raise ValidationError("Missing data for required field.", field)
+
+
 class VideoSchema(StrictKeysSchema):
     """Video schema."""
 
@@ -132,6 +177,7 @@ class VideoSchema(StrictKeysSchema):
     accelerator_experiment = fields.Nested(AcceleratorExperimentSchema)
     agency_code = fields.Str()
     category = fields.Str()
+    chapters = fields.Nested(ChapterSchema, many=True)
     contributors = fields.Nested(ContributorSchema, many=True, required=True)
     copyright = fields.Nested(CopyrightSchema)
     date = DateString(required=True)
@@ -174,8 +220,17 @@ class VideoSchema(StrictKeysSchema):
     original_source = fields.Str()
     physical_medium = fields.Nested(PhysicalMediumSchema, many=True)
 
+    @validates("chapters")
+    def validate_chapters(self, chapters, **kwargs):
+        """Validate that two chapters do not start at the same time."""
+        seconds = [chapter["seconds"] for chapter in chapters]
+        if len(seconds) != len(set(seconds)):
+            raise ValidationError("Two chapters cannot start at the same time.")
+
     @post_load(pass_many=False)
     def post_load(self, data, **kwargs):
         """Post load."""
+        if "chapters" in data:
+            data["chapters"] = sorted(data["chapters"], key=lambda c: c["seconds"])
         data["$schema"] = current_jsonschemas.path_to_url(Video._schema)
         return data

@@ -499,62 +499,131 @@ def get_existing_chapter_frame_timestamps(deposit):
     return existing
 
 
-def parse_video_chapters(description):
-    """Parse YouTube-style chapter timestamps from video description.
+# The lines of a description: in HTML, lines end with ``<br>`` or a block
+# (CKEditor 4 wrote a newline after ``<br>``, HugeRTE does not).
+_LINE_BREAK = re.compile(r"(<br\s*/?>|</?(?:p|div|li)\b[^>]*>|\n)", re.IGNORECASE)
+_BREAK = re.compile(r"^(?:<br\s*/?>|\n)$", re.IGNORECASE)
+_BLOCK = re.compile(r"^<(/?)(p|div|li)\b", re.IGNORECASE)
+# A chapter line: a time (0:00, 00:00, 0:00:00...) and a title
+_CHAPTER_LINE = re.compile(r"^\s*(\d{1,2}:(?:\d{1,2}:)?\d{1,2})\s*[-\s]*(.+?)\s*$")
+# The heading of a list of chapters, e.g. "Chapters:"
+_CHAPTERS_HEADING = re.compile(
+    r"^\s*(?:chapters?|timestamps?|(?:table of )?contents?|outline)\s*:?\s*$",
+    re.IGNORECASE,
+)
 
-    Looks for patterns like:
-    00:00 Introduction
-    0:30 Getting Started
-    1:23:45 Advanced Topics
 
-    Args:
-        description (str): Video description text
+def timestamp_to_seconds(timestamp):
+    """Convert ``MM:SS`` or ``HH:MM:SS`` to seconds, ``None`` if not a time."""
+    if not isinstance(timestamp, str) or not re.match(
+        r"^\d{1,2}(?::\d{1,2}){1,2}$", timestamp.strip()
+    ):
+        return None
+    seconds = 0
+    for part in timestamp.strip().split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds
 
-    Returns:
-        list: List of chapter dicts with 'timestamp', 'seconds', and 'title' keys
+
+def split_chapters_from_description(description):
+    """Separate the chapters from a video description.
+
+    A chapter is a line starting with a time and followed by a title, e.g.
+    ``0:00 Introduction`` or ``1:23:45 Questions``. A time inside a sentence
+    is not a chapter. The heading of the chapters ("Chapters:"...) just
+    before the first one is removed too, as well as the blocks (paragraphs,
+    list items) left empty.
+
+    :param description: the HTML (or plain text) description of a video.
+    :returns: the description without the chapters, and the list of
+        chapters (``seconds`` and ``title``, sorted by time). When there are
+        no chapters, the description is returned as is.
     """
-    html_tag_remover = HTMLTagRemover()
     if not description:
-        return []
-    # A chapter starts a line: in HTML, lines end with <br> or a paragraph.
-    # CKEditor 4 wrote a newline after <br>, HugeRTE does not.
-    description = re.sub(
-        r"<br\s*/?>|</?(?:p|div|li)\b[^>]*>", "\n", description, flags=re.IGNORECASE
-    )
+        return description, []
 
-    # Regex pattern to match timestamp formats:
-    # - 0:00, 00:00, 0:0, 00:0, 0:00:00, 00:00:00, etc.
-    # - Followed by optional space/tab and chapter title
-    pattern = r"(?:^|\n)\s*(\d{1,2}:(?:\d{1,2}:)?\d{1,2})\s*[-\s]*(.+?)(?=\n|$)"
-
+    html_tag_remover = HTMLTagRemover()
+    # Text and line breaks alternate: text, break, text, break...
+    tokens = _LINE_BREAK.split(description)
+    removed = [False] * len(tokens)
     chapters = []
-    seen_timestamps = set()  # Unique seconds in timestamps
-    matches = re.findall(pattern, description, re.MULTILINE)
+    seen = set()
 
-    for timestamp_str, title in matches:
-        # Parse timestamp to seconds
-        time_parts = timestamp_str.split(":")
-        if len(time_parts) == 2:  # MM:SS format
-            minutes, seconds = map(int, time_parts)
-            total_seconds = minutes * 60 + seconds
-        elif len(time_parts) == 3:  # HH:MM:SS format
-            hours, minutes, seconds = map(int, time_parts)
-            total_seconds = hours * 3600 + minutes * 60 + seconds
-        else:
+    def text_of(token):
+        return remove_html_tags(html_tag_remover, token).strip()
+
+    def remove_line(index):
+        """Remove the text at ``index`` and the line break ending it."""
+        removed[index] = True
+        after, before = index + 1, index - 1
+        if after < len(tokens) and _BREAK.match(tokens[after]):
+            removed[after] = True
+        elif before > 0 and _BREAK.match(tokens[before]) and not removed[before]:
+            removed[before] = True
+
+    for index in range(0, len(tokens), 2):
+        match = _CHAPTER_LINE.match(tokens[index])
+        if not match:
             continue
+        seconds = timestamp_to_seconds(match.group(1))
+        title = text_of(match.group(2))
+        if seconds is None or not title or seconds in seen:
+            continue
+        seen.add(seconds)
+        chapters.append({"seconds": seconds, "title": title})
+        remove_line(index)
 
-        # Clean up title
-        title = remove_html_tags(html_tag_remover, title).strip()
-        if title and total_seconds not in seen_timestamps:
-            seen_timestamps.add(total_seconds)
-            chapters.append(
-                {"timestamp": timestamp_str, "seconds": total_seconds, "title": title}
-            )
+    if not chapters:
+        return description, []
 
-    # Sort chapters by timestamp
-    chapters.sort(key=lambda x: x["seconds"])
+    # The heading just before the first chapter
+    first = removed.index(True)
+    for index in range(first - 2 if first % 2 == 0 else first - 1, -1, -2):
+        text = text_of(tokens[index])
+        if not text:
+            continue
+        if _CHAPTERS_HEADING.match(text):
+            remove_line(index)
+        break
 
-    return chapters
+    # The blocks left empty, e.g. ``<p></p>`` around the chapters
+    for start in range(1, len(tokens), 2):
+        opening = _BLOCK.match(tokens[start])
+        if removed[start] or not opening or opening.group(1):
+            continue
+        tag = opening.group(2).lower()
+        had_removed = False
+        for end in range(start + 1, len(tokens)):
+            token = tokens[end]
+            block = _BLOCK.match(token) if end % 2 else None
+            if block and block.group(2).lower() == tag and block.group(1):
+                if had_removed:
+                    for i in range(start, end + 1):
+                        removed[i] = True
+                break
+            if block:
+                # Another block inside: keep it
+                break
+            if removed[end]:
+                had_removed = True
+            elif end % 2 == 0 and text_of(token):
+                break
+
+    result = "".join(t for t, r in zip(tokens, removed) if not r)
+    # Lists left empty
+    result = re.sub(r"<(ul|ol)\b[^>]*>\s*</\1>", "", result, flags=re.IGNORECASE)
+    result = re.sub(r"(?:\s|<br\s*/?>)+$", "", result, flags=re.IGNORECASE)
+    result = re.sub(r"^(?:\s|<br\s*/?>)+", "", result, flags=re.IGNORECASE)
+    chapters.sort(key=lambda chapter: chapter["seconds"])
+    return result, chapters
+
+
+def format_chapters(chapters):
+    """Chapters with their ``timestamp``, sorted by time."""
+    return [
+        dict(chapter, timestamp=seconds_to_timestamp(chapter["seconds"]))
+        for chapter in sorted(chapters or [], key=lambda c: c["seconds"])
+    ]
 
 
 def seconds_to_timestamp(seconds):
